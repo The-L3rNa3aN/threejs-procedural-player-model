@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import Stats from "stats.js";
 import { OrbitControls } from "three/examples/jsm/Addons.js";
-import addApex, { addRing, connectRings, connectRingToApex } from "./utils";
+import { addApex, addRing, closeArcToRing, connectRings, connectRingToApex, extrudeLeg, findOppositeEdgeByAxis, offsetRingOutward, splitRingIntoArcs } from "./utils";
 
 //#region ------------------Init------------------
 const scene = new THREE.Scene();
@@ -11,7 +11,7 @@ var worldAxes = new THREE.AxesHelper(7);
 const stats = new Stats();
 const controls = new OrbitControls(cam, renderer.domElement);
 
-cam.position.set(0, 2.5, 5);
+cam.position.set(0, 2, 3);
 cam.lookAt(0, 0, 0);
 
 renderer.shadowMap.enabled = true;
@@ -20,31 +20,11 @@ renderer.toneMappingExposure = 2.3;
 renderer.gammaFactor = 0;
 renderer.outputEncoding = THREE.sRGBEncoding;
 
-let dirLight = new THREE.DirectionalLight(0xffffff, 1);
-dirLight.position.set(0, 5, 5);
-dirLight.shadow.mapSize.width = 1024;
-dirLight.shadow.mapSize.height = 1024;
-dirLight.shadow.camera.near = 0.5;
-dirLight.shadow.camera.far = 100;
-dirLight.shadow.camera.left = -10;
-dirLight.shadow.camera.right = 10;
-dirLight.shadow.camera.top = 10;
-dirLight.shadow.camera.bottom = -10;
-dirLight.castShadow = true;
+const headLight = new THREE.DirectionalLight(0xffffff, 1);
+headLight.position.set(0, 0, 2);
+cam.add(headLight, headLight.target);
 
-let dirl2 = new THREE.DirectionalLight(0xffffff, 0.5);
-dirl2.position.set(0, 5, -5);
-dirl2.shadow.mapSize.width = 1024;
-dirl2.shadow.mapSize.height = 1024;
-dirl2.shadow.camera.near = 0.5;
-dirl2.shadow.camera.far = 100;
-dirl2.shadow.camera.left = -10;
-dirl2.shadow.camera.right = 10;
-dirl2.shadow.camera.top = 10;
-dirl2.shadow.camera.bottom = -10;
-dirl2.castShadow = true;
-
-scene.add(worldAxes, dirLight, dirl2);
+scene.add(worldAxes, cam);
 
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.render(scene, cam);
@@ -65,7 +45,7 @@ export function createModel(params = {}) {
     const p =
     {
         height: params.height ?? 1.8,
-        shoulderWidth: params.shoulderWidth ?? 0.45,
+        shoulderWidth: params.shoulderWidth ?? 0.24,
         chestWidth: params.chestWidth ?? 0.4,
         waistWidth: params.waistWidth ?? 0.32,
         headSize: params.headSize ?? 0.22,
@@ -76,28 +56,51 @@ export function createModel(params = {}) {
     const indices = [];
     const rings = [];
 
-    // Head (Upper)
-    const headRing = addRing(verts, p.height + 0.24, 0.12, 0.12, p.segments);
+    // Forehead
+    const headRing = addRing(verts, p.height + 0.24, p.headSize - 0.09, p.headSize - 0.09, p.segments);
     rings.push(headRing);
     connectRingToApex(indices, headRing, addApex(verts, p.height + 0.28));
 
-    // Head (Lower)
-    rings.push(addRing(verts, p.height + 0.03, p.headSize - 0.03, p.headSize, p.segments));
+    // Upper face
+    rings.push(addRing(verts, p.height + 0.1, p.headSize - 0.05, p.headSize - 0.02, p.segments));
+
+    // Lower face
+    rings.push(addRing(verts, p.height - 0.05, p.headSize - 0.115, p.headSize - 0.08, p.segments));
+
+    // Chin to neck / jawline?
+    rings.push(addRing(verts, p.height - 0.065, p.headSize - 0.165, p.headSize - 0.165, p.segments));
 
     // Neck
-    rings.push(addRing(verts, p.height - 0.15, 0.12, 0.12, p.segments));
+    rings.push(addRing(verts, p.height - 0.115, p.headSize - 0.165, p.headSize - 0.165, p.segments));
 
-    // Shoulders
-    rings.push(addRing(verts, p.height - 0.3, p.shoulderWidth, 0.25, p.segments));
+    // Collarbone
+    rings.push(addRing(verts, p.height - 0.135, p.shoulderWidth, p.chestWidth - 0.265, p.segments));
 
-    // Left arm
-    // rings.push(addRing(verts, p.height - 0.6, p.chestWidth, 0.23, p.segments));
+    //Upper torso (chest).
+    rings.push(addRing(verts, p.height - 0.31, p.chestWidth - 0.125, p.chestWidth - 0.2, p.segments));
+    
+    //Middle torso (lower chest, stomach).
+    rings.push(addRing(verts, p.height - 0.525, p.chestWidth - 0.175, p.chestWidth - 0.225, p.segments));
 
-    // Chest
-    rings.push(addRing(verts, p.height - 0.6, p.chestWidth, 0.23, p.segments));
+    //Pelvis
+    const pelvis = addRing(verts, p.height - 0.8, p.chestWidth - 0.15, p.chestWidth - 0.225, p.segments);
+    rings.push(pelvis);
+    const[l, r] = findOppositeEdgeByAxis(verts, pelvis, "z");
 
-    // Waist
-    // rings.push(addRing(verts, p.height - 0.9, p.waistWidth, 0.22, p.segments));
+    //Legs
+    const [arcL, arcR] = splitRingIntoArcs(pelvis, l, r);
+    let _legL = closeArcToRing(verts, arcL);
+    let _legR = closeArcToRing(verts, arcR);
+
+    offsetRingOutward(verts, _legL, 0);
+    offsetRingOutward(verts, _legR, 0);
+
+    connectRings(indices, arcL, _legL);
+    connectRings(indices, arcR, _legR);
+
+    // Extrude with outward spread
+    extrudeLeg(verts, indices, _legL, { dir: -1, tThigh: 0.12, tKnee: 0.1, tCalf: 0.09 });
+    extrudeLeg(verts, indices, _legR, { dir: 1, tThigh: 0.12, tKnee: 0.1, tCalf: 0.09 });
 
     // Connect all rings
     for (let i = 0; i < rings.length - 1; i++) {
@@ -109,16 +112,11 @@ export function createModel(params = {}) {
     geo.setIndex(indices);
     geo.computeVertexNormals();
 
-    return new THREE.Mesh(
-        geo,
-        new THREE.MeshStandardMaterial({
-            color: 0xdddddd,
-            flatShading: true,
-        })
-    );
+    return new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xdddddd, flatShading: true }));
 }
 
-let _model = createModel({ height: 1.9, bodyWidth: 0.5, chestWidth: 0.4, waistWidth: 0.32, headSize: 0.22, segments: 8 });
+let _model = createModel({ height: 1.9 });
+// _model.material.wireframe = true;
 scene.add(_model);
 
 //#region --------------Update Loop---------------
