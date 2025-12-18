@@ -1,3 +1,5 @@
+import * as THREE from "three";
+
 export function addApex(verts, y)
 {
     const index = verts.length / 3;
@@ -92,7 +94,7 @@ export function splitRingIntoArcs(ring, a, b)
     return [arc1, arc2];
 }
 
-export function computeRingCenter(verts, ring)
+function computeRingCenter(verts, ring)
 {
     let x = 0, y = 0, z = 0;
 
@@ -178,28 +180,88 @@ export function closeArcToRing(verts, arc)
     return ring;
 }
 
-export function stitchRingSeam(indices, ring)
-{
-    const len = ring.length;
+export function morphAnkleToFootBase(
+    verts,
+    ring,
+    {
+        soleDrop = 0.06,
+        instepLift = 0.04,
+        widthScale = 1.25
+    } = {}
+) {
+    const center = computeRingCenter(verts, ring);
 
-    const a0 = ring[0];
-    const a1 = ring[len - 1];
+    for (const v of ring) {
+        const i = v * 3;
 
-    // Close the ring
-    indices.push(a0, a1, a0); // degenerate to mark seam (optional)
+        const dx = verts[i] - center.x;
+        const dz = verts[i + 2] - center.z;
 
-    // Or explicitly close via quad strip later if you want thickness
+        const angle = Math.atan2(dz, dx);
+
+        // widen foot sideways (X only)
+        verts[i] = center.x + dx * widthScale;
+
+        // bottom of foot (sin < 0) → sole
+        if (Math.sin(angle) < 0) {
+            verts[i + 1] -= soleDrop;
+        } else {
+            // top of foot
+            verts[i + 1] += instepLift;
+        }
+    }
 }
 
-export function addRingOffset(verts, y, xOffset, rx, rz, segments)
-{
-    const ring = [];
-    for(let i = 0; i < segments; i++)
+export function extrudeFootFromBase(
+    verts,
+    indices,
+    baseRing,
     {
-        const a = (i / segments) * Math.PI * 2;
-        ring.push(verts.length / 3);
-        verts.push(Math.cos(a) * rx + xOffset, y, Math.sin(a) * rz);
+        steps = 6,
+        stepForward = 0.08,
+        widthStart = 1.0,
+        widthEnd = 1.35,
+        heightFalloff = 0.7
+    } = {}
+) {
+    let prev = baseRing;
+    const baseCenter = computeRingCenter(verts, baseRing);
 
-        return ring;
+    for (let s = 1; s <= steps; s++) {
+        const t = s / steps;
+        const width = THREE.MathUtils.lerp(widthStart, widthEnd, t);
+        const heightScale = 1.0 - t * heightFalloff;
+
+        const next = [];
+
+        for (const vi of prev) {
+            const i = vi * 3;
+
+            const dx = verts[i] - baseCenter.x;
+            const dy = verts[i + 1] - baseCenter.y;
+
+            next.push(verts.length / 3);
+            verts.push(
+                baseCenter.x + dx * width,
+                baseCenter.y + dy * heightScale,
+                verts[i + 2] + stepForward
+            );
+        }
+
+        connectRings(indices, prev, next);
+        prev = next;
+    }
+
+    return prev;
+}
+
+export function capRing(indices, ring, reverse = false) {
+    const centerIndex = ring[0]; // fan center hack (low poly)
+
+    for (let i = 1; i < ring.length - 1; i++) {
+        if (!reverse)
+            indices.push(centerIndex, ring[i], ring[i + 1]);
+        else
+            indices.push(centerIndex, ring[i + 1], ring[i]);
     }
 }

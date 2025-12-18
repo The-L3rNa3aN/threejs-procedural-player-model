@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import Stats from "stats.js";
 import { OrbitControls } from "three/examples/jsm/Addons.js";
-import { addApex, addRing, closeArcToRing, connectRings, connectRingToApex, extrudeLeg, findOppositeEdgeByAxis, offsetRingOutward, splitRingIntoArcs } from "./utils";
+import { addApex, addRing, capRing, closeArcToRing, connectRings, connectRingToApex, extrudeFootFromBase, extrudeLeg, findOppositeEdgeByAxis, morphAnkleToFootBase, offsetRingOutward, splitRingIntoArcs } from "./utils";
 
 //#region ------------------Init------------------
 const scene = new THREE.Scene();
@@ -99,8 +99,17 @@ export function createModel(params = {}) {
     connectRings(indices, arcR, _legR);
 
     // Extrude with outward spread
-    extrudeLeg(verts, indices, _legL, { dir: -1, tThigh: 0.12, tKnee: 0.1, tCalf: 0.09 });
-    extrudeLeg(verts, indices, _legR, { dir: 1, tThigh: 0.12, tKnee: 0.1, tCalf: 0.09 });
+    let _ankleL = extrudeLeg(verts, indices, _legL, { dir: -1, tThigh: 0.12, tKnee: 0.1, tCalf: 0.09 });
+    let _ankleR = extrudeLeg(verts, indices, _legR, { dir: 1, tThigh: 0.12, tKnee: 0.1, tCalf: 0.09 });
+
+    morphAnkleToFootBase(verts, _ankleL);
+    morphAnkleToFootBase(verts, _ankleR);
+
+    let _toeL = extrudeFootFromBase(verts, indices, _ankleL);
+    capRing(indices, _toeL, true);
+
+    let _toeR = extrudeFootFromBase(verts, indices, _ankleR);
+    capRing(indices, _toeR, true);
 
     // Connect all rings
     for (let i = 0; i < rings.length - 1; i++) {
